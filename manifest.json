@@ -1,0 +1,32 @@
+{
+  "background_color": "#eceee9",
+  "categories": [
+    "health",
+    "fitness",
+    "sports"
+  ],
+  "description": "Fichas de treino A, B e C com controle de séries, cronômetro de descanso e evolução de cargas.",
+  "dir": "ltr",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "any",
+      "src": "icon-maskable.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "pt-BR",
+  "name": "Meu Treino",
+  "orientation": "portrait",
+  "scope": "./",
+  "short_name": "Meu Treino",
+  "start_url": "./index.html",
+  "theme_color": "#5d8a06"
+}
