@@ -632,14 +632,102 @@
           loadHistory[w.id + ":" + i] = [{ date: new Date(startDate.getTime()), load: parseLoad(ex.load).slice(), label: "Carga inicial" }];
         });
       });
+
+      /* ---------- Persistência (localStorage) ----------
+         Salva cargas atuais, histórico de ajustes e sessões concluídas.
+         O PIN NÃO é salvo aqui: ele continua valendo só na sessão, como antes.
+         Funciona também no PWA instalado (mesma origem / mesmo navegador). */
+      var STORAGE_KEY = "meu-treino-dados-v1";
+      function savePersistedState() {
+        try {
+          var payload = {
+            version: 1,
+            currentLoads: {},
+            loadHistory: {},
+            sessions: []
+          };
+          WORKOUTS.forEach(function (w) {
+            payload.currentLoads[w.id] = currentLoads[w.id].map(function (arr) { return arr.slice(); });
+          });
+          Object.keys(loadHistory).forEach(function (k) {
+            payload.loadHistory[k] = loadHistory[k].map(function (h) {
+              return { date: (h.date instanceof Date ? h.date : new Date(h.date)).toISOString(), load: h.load.slice(), label: h.label };
+            });
+          });
+          payload.sessions = sessions.map(function (s) {
+            return {
+              date: (s.date instanceof Date ? s.date : new Date(s.date)).toISOString(),
+              workoutId: s.workoutId, name: s.name, letter: s.letter, volume: s.volume, loads: s.loads || {}
+            };
+          });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (e) { /* armazenamento indisponível (modo privado etc.) — o app segue na sessão */ }
+      }
+      function isValidLoadArray(v) {
+        return Array.isArray(v) && v.length > 0 && v.every(function (n) { return typeof n === "number" && isFinite(n) && n >= 0; });
+      }
+      function loadPersistedState() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          var data = JSON.parse(raw);
+          if (!data || typeof data !== "object") return;
+          // Cargas atuais — só aceita se a estrutura bater com as fichas atuais
+          if (data.currentLoads && typeof data.currentLoads === "object") {
+            WORKOUTS.forEach(function (w) {
+              var savedForWorkout = data.currentLoads[w.id];
+              if (!Array.isArray(savedForWorkout) || savedForWorkout.length !== w.exercises.length) return;
+              var ok = savedForWorkout.every(function (arr) { return isValidLoadArray(arr); });
+              if (!ok) return;
+              currentLoads[w.id] = savedForWorkout.map(function (arr) { return arr.slice(); });
+            });
+          }
+          // Histórico de ajustes — revive as datas
+          if (data.loadHistory && typeof data.loadHistory === "object") {
+            Object.keys(data.loadHistory).forEach(function (k) {
+              var entries = data.loadHistory[k];
+              if (!Array.isArray(entries) || !entries.length) return;
+              var revived = [];
+              entries.forEach(function (h) {
+                if (!h || !isValidLoadArray(h.load)) return;
+                var d = new Date(h.date);
+                if (isNaN(d.getTime())) return;
+                revived.push({ date: d, load: h.load.slice(), label: typeof h.label === "string" ? h.label : "Ajuste de carga" });
+              });
+              if (revived.length) loadHistory[k] = revived;
+            });
+          }
+          // Sessões concluídas — revive as datas e mantém data + volume
+          if (Array.isArray(data.sessions)) {
+            var revivedSessions = [];
+            data.sessions.forEach(function (s) {
+              if (!s || typeof s !== "object") return;
+              var d = new Date(s.date);
+              if (isNaN(d.getTime())) return;
+              if (typeof s.volume !== "number" || !isFinite(s.volume)) return;
+              revivedSessions.push({
+                date: d,
+                workoutId: typeof s.workoutId === "string" ? s.workoutId : "",
+                name: typeof s.name === "string" ? s.name : "",
+                letter: typeof s.letter === "string" ? s.letter : "",
+                volume: s.volume,
+                loads: (s.loads && typeof s.loads === "object") ? s.loads : {}
+              });
+            });
+            sessions = revivedSessions;
+          }
+        } catch (e) { /* dados corrompidos/indisponíveis — mantém os valores iniciais */ }
+      }
+      loadPersistedState();
       function exKey(wId, idx) { return wId + ":" + idx; }
       function recordLoadChange(wId, idx) {
         var key = exKey(wId, idx);
         var cur = currentLoads[wId][idx].slice();
         var hist = loadHistory[key];
         var last = hist[hist.length - 1];
-        if (last && formatLoad(last.load) === formatLoad(cur)) return;
+        if (last && formatLoad(last.load) === formatLoad(cur)) { savePersistedState(); return; }
         hist.push({ date: new Date(), load: cur, label: "Ajuste de carga" });
+        savePersistedState();
       }
       function setLoadPart(wId, idx, partIdx, value) {
         var n = parseFloat(String(value).replace(",", "."));
@@ -666,6 +754,7 @@
         var snap = {};
         w.exercises.forEach(function (ex, i) { snap[ex.name] = formatLoad(currentLoads[w.id][i]); });
         sessions.unshift({ date: new Date(), workoutId: w.id, name: w.name, letter: w.letter, volume: workoutVolume(w), loads: snap });
+        savePersistedState();
       }
 
       /* ================= LOCK / PIN ================= */
@@ -1015,6 +1104,7 @@
             loadHistory[exKey(w.id, i)] = [{ date: new Date(), load: originalLoads[w.id][i].slice(), label: "Carga inicial (restaurada)" }];
           });
         });
+        savePersistedState();
         renderEvolution();
         updateEvoCta();
       });
